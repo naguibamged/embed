@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>usePopcorn - IMDb Search</title>
+    <style>
+      :root {
+        --color-primary: #7950f2;
+        --color-primary-light: #91a7ff;
+        --color-bg-dark: #212529;
+        --color-bg-light: #2b3035;
+        --color-bg-lightest: #343a40;
+        --color-text: #dee2e6;
+        --color-text-dark: #adb5bd;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html {
+        font-size: 62.5%; /* 1rem = 10px */
+      }
+
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
+          Cantarell, sans-serif;
+        background-color: var(--color-bg-dark);
+        color: var(--color-text);
+        padding: 1.6rem;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* Navbar */
+      .nav-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1.2rem 2.4rem;
+        background-color: var(--color-primary);
+        border-radius: 0.9rem;
+        margin-bottom: 2rem;
+        position: relative;
+      }
+
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+      }
+
+      .logo span {
+        font-size: 2rem;
+      }
+
+      .logo h1 {
+        font-size: 1.8rem;
+        font-weight: 600;
+        color: #fff;
+      }
+
+      /* Search Container & Dropdown */
+      .search-container {
+        position: relative;
+        display: flex;
+        gap: 0.8rem;
+        width: 100%;
+        max-width: 38rem;
+      }
+
+      .search {
+        border: none;
+        padding: 0.8rem 1.4rem;
+        font-size: 1.4rem;
+        border-radius: 0.7rem;
+        width: 100%;
+        transition: all 0.3s;
+        color: var(--color-text);
+        background-color: var(--color-primary-light);
+      }
+
+      .search::placeholder {
+        color: var(--color-text-dark);
+      }
+
+      .search:focus {
+        outline: none;
+        box-shadow: 0 0.8rem 1.6rem rgba(0, 0, 0, 0.2);
+      }
+
+      .btn-search {
+        background-color: var(--color-bg-dark);
+        color: #fff;
+        border: none;
+        border-radius: 0.7rem;
+        padding: 0 1.4rem;
+        font-size: 1.3rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+
+      .btn-search:hover {
+        background-color: var(--color-bg-lightest);
+      }
+
+      .dropdown-results {
+        position: absolute;
+        top: 115%;
+        left: 0;
+        width: 100%;
+        max-height: 32rem;
+        background-color: var(--color-bg-light);
+        border-radius: 0.7rem;
+        box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.5);
+        overflow-y: auto;
+        z-index: 100;
+        display: none;
+      }
+
+      .dropdown-results.active {
+        display: block;
+      }
+
+      .dropdown-item {
+        display: flex;
+        align-items: center;
+        gap: 1.2rem;
+        padding: 0.8rem 1.2rem;
+        border-bottom: 1px solid var(--color-bg-lightest);
+        cursor: pointer;
+        transition: background-color 0.2s;
+      }
+
+      .dropdown-item:hover {
+        background-color: var(--color-bg-lightest);
+      }
+
+      .dropdown-item img {
+        width: 3.2rem;
+        height: 4.8rem;
+        object-fit: cover;
+        border-radius: 0.4rem;
+      }
+
+      .dropdown-item-info h4 {
+        font-size: 1.3rem;
+        color: #fff;
+      }
+
+      .dropdown-item-info p {
+        font-size: 1.1rem;
+        color: var(--color-text-dark);
+      }
+
+      .dropdown-status {
+        padding: 1.2rem;
+        text-align: center;
+        font-size: 1.3rem;
+        color: var(--color-text-dark);
+      }
+
+      /* Full-width Main Layout */
+      .main {
+        flex: 1;
+        display: flex;
+        justify-content: center;
+      }
+
+      .box {
+        width: 100%;
+        background-color: var(--color-bg-light);
+        border-radius: 0.9rem;
+        overflow: hidden;
+        position: relative;
+      }
+
+      /* Details View */
+      .details {
+        line-height: 1.5;
+        font-size: 1.4rem;
+      }
+
+      .details header {
+        display: flex;
+        background-color: var(--color-bg-lightest);
+      }
+
+      .details img {
+        width: 18rem;
+        object-fit: cover;
+      }
+
+      .details-overview {
+        padding: 2rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+        justify-content: center;
+      }
+
+      .details-overview h2 {
+        font-size: 2.2rem;
+        line-height: 1.1;
+      }
+
+      .details-section {
+        padding: 2rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.4rem;
+      }
+
+      /* Inputs for Season & Episode matching search bar */
+      .inputs-group {
+        display: flex;
+        gap: 1.2rem;
+        align-items: center;
+        margin-top: 0.4rem;
+      }
+
+      .inputs-group label {
+        font-weight: 600;
+        font-size: 1.3rem;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+
+      .inputs-group input {
+        border: none;
+        padding: 0.6rem 1rem;
+        font-size: 1.3rem;
+        border-radius: 0.7rem;
+        width: 6rem;
+        text-align: center;
+        color: var(--color-text);
+        background-color: var(--color-primary-light);
+        transition: all 0.3s;
+      }
+
+      .inputs-group input:focus {
+        outline: none;
+        box-shadow: 0 0.4rem 0.8rem rgba(0, 0, 0, 0.2);
+      }
+
+      .btn-player {
+        background-color: var(--color-primary);
+        color: #fff;
+        border: none;
+        border-radius: 0.7rem;
+        font-size: 1.4rem;
+        padding: 0.9rem 1.8rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: all 0.3s;
+        align-self: flex-start;
+        margin-top: 0.8rem;
+      }
+
+      .btn-player:hover {
+        background-color: var(--color-primary-light);
+      }
+
+      /* Embedded Video Player with 16:9 Aspect Ratio */
+      .player-section {
+        display: none;
+        padding: 2rem;
+        border-top: 1px solid var(--color-bg-lightest);
+      }
+
+      .player-section.active {
+        display: block;
+      }
+
+      .aspect-ratio-container {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background-color: #000;
+        border-radius: 0.8rem;
+        overflow: hidden;
+      }
+
+      .aspect-ratio-container iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        border: none;
+      }
+
+      .empty-state {
+        text-align: center;
+        font-size: 1.5rem;
+        color: var(--color-text-dark);
+        margin-top: 6rem;
+      }
+
+      /* Responsive Media Queries */
+      @media (max-width: 600px) {
+        .nav-bar {
+          flex-direction: column;
+          gap: 1.2rem;
+          height: auto;
+        }
+
+        .search-container {
+          max-width: 100%;
+        }
+
+        .details header {
+          flex-direction: column;
+          align-items: center;
+        }
+
+        .details img {
+          width: 100%;
+          max-height: 28rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Navbar -->
+    <nav class="nav-bar">
+      <div class="logo">
+        <span>🍿</span>
+        <h1>usePopcorn</h1>
+      </div>
+
+      <!-- Search with Dropdown -->
+      <div class="search-container">
+        <input
+          class="search"
+          type="text"
+          placeholder="Search movies or TV shows..."
+          id="searchInput"
+          autocomplete="off"
+        />
+        <button class="btn-search" id="btnSearch">Search</button>
+
+        <div class="dropdown-results" id="dropdownResults"></div>
+      </div>
+    </nav>
+
+    <!-- Full Width Main Content -->
+    <main class="main">
+      <div class="box" id="detailsBox">
+        <p class="empty-state">
+          Search and select a movie or TV show to display details.
+        </p>
+      </div>
+    </main>
+
+    <script>
+      const KEY = "70c68eb"; // Replace with active key
+
+      const searchInput = document.getElementById("searchInput");
+      const btnSearch = document.getElementById("btnSearch");
+      const dropdownResults = document.getElementById("dropdownResults");
+      const detailsBox = document.getElementById("detailsBox");
+
+      let debounceTimer = null;
+
+      // Perform Search API Call
+      async function searchMovies() {
+        const query = searchInput.value.trim();
+        if (query.length < 3) {
+          dropdownResults.classList.remove("active");
+          return;
+        }
+
+        dropdownResults.innerHTML =
+          '<div class="dropdown-status">Searching...</div>';
+        dropdownResults.classList.add("active");
+
+        try {
+          const res = await fetch(
+            `https://www.omdbapi.com/?apikey=${KEY}&s=${encodeURIComponent(query)}`,
+          );
+          const data = await res.json();
+
+          if (data.Response === "False") {
+            dropdownResults.innerHTML = `<div class="dropdown-status">${data.Error}</div>`;
+            return;
+          }
+
+          renderDropdown(data.Search);
+        } catch (err) {
+          dropdownResults.innerHTML = `<div class="dropdown-status">Error fetching data</div>`;
+        }
+      }
+
+      // Render Dropdown List
+      function renderDropdown(items) {
+        dropdownResults.innerHTML = "";
+        items.forEach((item) => {
+          const div = document.createElement("div");
+          div.className = "dropdown-item";
+          div.innerHTML = `
+          <img src="${item.Poster !== "N/A" ? item.Poster : ""}" alt="${item.Title}" />
+          <div class="dropdown-item-info">
+            <h4>${item.Title}</h4>
+            <p>${item.Year} &bull; ${item.Type.toUpperCase()}</p>
+          </div>
+        `;
+
+          div.addEventListener("click", () => {
+            dropdownResults.classList.remove("active");
+            fetchMovieDetails(item.imdbID);
+          });
+
+          dropdownResults.appendChild(div);
+        });
+      }
+
+      // Fetch Full Details for Selected Item
+      async function fetchMovieDetails(id) {
+        try {
+          detailsBox.innerHTML =
+            '<p class="empty-state">Loading details...</p>';
+          const res = await fetch(
+            `https://www.omdbapi.com/?apikey=${KEY}&i=${id}`,
+          );
+          const data = await res.json();
+
+          renderDetails(data);
+        } catch (err) {
+          detailsBox.innerHTML = `<p class="empty-state">Failed to load details.</p>`;
+        }
+      }
+
+      // Render Main Details Section with Inline Player Container
+      function renderDetails(item) {
+        const isTv = item.Type === "series";
+
+        detailsBox.innerHTML = `
+        <div class="details">
+          <header>
+            <img src="${item.Poster !== "N/A" ? item.Poster : ""}" alt="Poster of ${item.Title}" />
+            <div class="details-overview">
+              <h2>${item.Title}</h2>
+              <p>${item.Released} &bull; ${item.Runtime}</p>
+              <p>${item.Genre}</p>
+              <p><span>⭐️</span> ${item.imdbRating} IMDb rating</p>
+
+              ${
+                isTv
+                  ? `
+                <div class="inputs-group">
+                  <label>Season: <input type="number" id="seasonNum" value="1" min="1" /></label>
+                  <label>Episode: <input type="number" id="episodeNum" value="1" min="1" /></label>
+                </div>
+              `
+                  : ""
+              }
+
+              <button class="btn-player" id="btnOpenPlayer">▶ Play ${isTv ? "Series" : "Movie"}</button>
+            </div>
+          </header>
+          <section class="details-section">
+            <p><em>${item.Plot}</em></p>
+            <p><strong>Starring:</strong> ${item.Actors}</p>
+            <p><strong>Directed by:</strong> ${item.Director}</p>
+            ${isTv ? `<p><strong>Total Seasons:</strong> ${item.totalSeasons}</p>` : ""}
+          </section>
+
+          <!-- Player section sits under description fields -->
+          <div class="player-section" id="playerSection">
+            <div class="aspect-ratio-container">
+              <iframe
+                id="videoIframe"
+                src=""
+                frameborder="0"
+                allowfullscreen
+                allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *"
+              ></iframe>
+            </div>
+          </div>
+        </div>
+      `;
+
+        document
+          .getElementById("btnOpenPlayer")
+          .addEventListener("click", () => {
+            if (isTv) {
+              const season = document.getElementById("seasonNum").value || 1;
+              const episode = document.getElementById("episodeNum").value || 1;
+              loadPlayer(item.imdbID, "series", season, episode);
+            } else {
+              loadPlayer(item.imdbID, "movie");
+            }
+          });
+      }
+
+      // Load URL directly into inline player
+      function loadPlayer(imdbID, type, season = 1, episode = 1) {
+        const playerSection = document.getElementById("playerSection");
+        const videoIframe = document.getElementById("videoIframe");
+
+        let iframeUrl = "";
+        if (type === "series") {
+          iframeUrl = `https://embedmaster.link/tv/${imdbID}/${season}/${episode}?skin=onyx&welcome_page=on&autoplay=off`;
+        } else {
+          iframeUrl = `https://embedmaster.link/movie/${imdbID}?skin=onyx&welcome_page=on&autoplay=off`;
+        }
+
+        videoIframe.src = iframeUrl;
+        playerSection.classList.add("active");
+
+        // Smooth scroll down to player
+        playerSection.scrollIntoView({ behavior: "smooth" });
+      }
+
+      // Auto-search logic on keypress (Debounced)
+      searchInput.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(searchMovies, 300);
+      });
+
+      // Manual search on button click or Enter key
+      btnSearch.addEventListener("click", () => {
+        clearTimeout(debounceTimer);
+        searchMovies();
+      });
+
+      searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(debounceTimer);
+          searchMovies();
+        }
+      });
+
+      // Close dropdown when clicking outside
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".search-container")) {
+          dropdownResults.classList.remove("active");
+        }
+      });
+    </script>
+  </body>
+</html>
