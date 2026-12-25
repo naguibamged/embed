@@ -248,6 +248,7 @@
       /* Inputs for Season & Episode matching search bar */
       .inputs-group {
         display: flex;
+        flex-wrap: wrap;
         gap: 1.2rem;
         align-items: center;
         margin-top: 0.4rem;
@@ -266,7 +267,7 @@
         padding: 0.6rem 1rem;
         font-size: 1.3rem;
         border-radius: 0.7rem;
-        width: 6rem;
+        width: 6.4rem;
         text-align: center;
         color: var(--color-text);
         background-color: var(--color-primary-light);
@@ -276,6 +277,12 @@
       .inputs-group input:focus {
         outline: none;
         box-shadow: 0 0.4rem 0.8rem rgba(0, 0, 0, 0.2);
+      }
+
+      .episode-limit-hint {
+        font-size: 1.25rem;
+        color: var(--color-text-dark);
+        font-weight: 500;
       }
 
       .player-buttons {
@@ -354,12 +361,14 @@
         z-index: 2147483647;
         margin-bottom: 0;
         opacity: 0;
-        transition: opacity 0.2s ease;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
       }
 
-      .player-section.is-fullscreen:hover .player-controls-bar,
-      .player-section.is-fullscreen.controls-visible .player-controls-bar {
+      .player-section.is-fullscreen.controls-visible .player-controls-bar,
+      .player-section.is-fullscreen .player-controls-bar:hover {
         opacity: 1;
+        pointer-events: auto;
       }
 
       .btn-fs-container {
@@ -439,10 +448,11 @@
         cursor: pointer;
         box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.65);
         transition:
-          transform 0.2s ease,
+          transform 0.25s ease,
           background-color 0.2s ease,
-          opacity 0.2s ease;
+          opacity 0.25s ease;
         opacity: 0;
+        pointer-events: none;
       }
 
       .fs-edge-zone.left .fs-edge-btn {
@@ -460,6 +470,7 @@
       .player-section.is-fullscreen.controls-visible .fs-edge-zone.left .fs-edge-btn {
         transform: translateX(0);
         opacity: 1;
+        pointer-events: auto;
       }
 
       .fs-edge-zone.right:hover .fs-edge-btn,
@@ -467,6 +478,7 @@
       .player-section.is-fullscreen.controls-visible .fs-edge-zone.right .fs-edge-btn {
         transform: translateX(0);
         opacity: 1;
+        pointer-events: auto;
       }
 
       .fs-edge-btn:hover {
@@ -840,6 +852,7 @@
     <script>
       const KEY = "70c68eb"; // Replace with active key
       const STORAGE_KEY = "usepopcorn_player_history_v2";
+      const CONTROLS_HIDE_DELAY_MS = 3000;
 
       const searchInput = document.getElementById("searchInput");
       const btnSearch = document.getElementById("btnSearch");
@@ -857,6 +870,9 @@
       let playerHistory = loadHistoryFromStorage();
       const expandedSeriesIds = new Set();
       const expandedSeasonKeys = new Set();
+
+      // Cache `${imdbID}-s${season}` -> total episodes in that season
+      const seasonEpisodeCountCache = new Map();
 
       renderHistory();
 
@@ -880,6 +896,79 @@
       function setHistoryOpen(isOpen) {
         historyPopover.classList.toggle("open", isOpen);
         btnToggleHistory.setAttribute("aria-expanded", String(isOpen));
+      }
+
+      function getMaxSeasons(item) {
+        const parsed = Number(item?.totalSeasons);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      }
+
+      async function fetchSeasonEpisodeCount(imdbID, season) {
+        const sNum = Math.max(1, Number(season) || 1);
+        const cacheKey = `${imdbID}-s${sNum}`;
+
+        if (seasonEpisodeCountCache.has(cacheKey)) {
+          return seasonEpisodeCountCache.get(cacheKey);
+        }
+
+        try {
+          const res = await fetch(
+            `https://www.omdbapi.com/?apikey=${KEY}&i=${encodeURIComponent(imdbID)}&Season=${sNum}`,
+          );
+          const data = await res.json();
+          if (data.Response === "True" && Array.isArray(data.Episodes)) {
+            const count = data.Episodes.length;
+            seasonEpisodeCountCache.set(cacheKey, count);
+            return count;
+          }
+        } catch {
+          // Ignore network errors and leave limit unconfirmed
+        }
+
+        return null;
+      }
+
+      async function syncSeasonInputs(item, season, preferredEpisode = null) {
+        if (!item || item.Type !== "series") return null;
+
+        const seasonInput = document.getElementById("seasonNum");
+        const episodeInput = document.getElementById("episodeNum");
+        const hintEl = document.getElementById("episodeLimitHint");
+
+        const maxSeasons = getMaxSeasons(item);
+        let sNum = Math.max(1, Number(season) || 1);
+        if (maxSeasons) {
+          sNum = Math.min(maxSeasons, sNum);
+          if (seasonInput) seasonInput.max = String(maxSeasons);
+        }
+        if (seasonInput) seasonInput.value = String(sNum);
+
+        if (hintEl) hintEl.textContent = "loading...";
+
+        const epCount = await fetchSeasonEpisodeCount(item.imdbID, sNum);
+
+        if (epCount && epCount > 0) {
+          if (episodeInput) episodeInput.max = String(epCount);
+          if (hintEl) hintEl.textContent = `of ${epCount}`;
+
+          let eNum =
+            preferredEpisode !== null
+              ? Number(preferredEpisode)
+              : Number(episodeInput?.value) || 1;
+          eNum = Math.min(epCount, Math.max(1, eNum));
+          if (episodeInput) episodeInput.value = String(eNum);
+          return { season: sNum, episode: eNum, episodeCount: epCount };
+        } else {
+          if (episodeInput) episodeInput.removeAttribute("max");
+          if (hintEl) hintEl.textContent = "";
+
+          const eNum = Math.max(
+            1,
+            Number(preferredEpisode ?? episodeInput?.value) || 1,
+          );
+          if (episodeInput) episodeInput.value = String(eNum);
+          return { season: sNum, episode: eNum, episodeCount: null };
+        }
       }
 
       function recordPlayerUrl({ imdbID, title, type, season, episode, url }) {
@@ -967,11 +1056,10 @@
             overrideUrl: url,
           });
         } else {
-          const sInput = document.getElementById("seasonNum");
-          const eInput = document.getElementById("episodeNum");
-          if (sInput) sInput.value = String(season);
-          if (eInput) eInput.value = String(episode);
-          loadPlayer(entry.imdbID, "series", season, episode);
+          const synced = await syncSeasonInputs(currentItem, season, episode);
+          const sNum = synced?.season ?? season;
+          const eNum = synced?.episode ?? episode;
+          loadPlayer(entry.imdbID, "series", sNum, eNum);
         }
       }
 
@@ -1172,18 +1260,57 @@
         });
       })();
 
-      function stepEpisode(delta, item) {
+      async function stepEpisode(delta, item) {
         if (!item || item.Type !== "series") return;
+
         const seasonInput = document.getElementById("seasonNum");
         const episodeInput = document.getElementById("episodeNum");
-        const season = Math.max(1, Number(seasonInput?.value) || 1);
-        const currentEp = Math.max(1, Number(episodeInput?.value) || 1);
-        const nextEp = Math.max(1, currentEp + delta);
+        const maxSeasons = getMaxSeasons(item);
 
-        if (seasonInput) seasonInput.value = String(season);
-        if (episodeInput) episodeInput.value = String(nextEp);
+        let season = Math.max(1, Number(seasonInput?.value) || 1);
+        if (maxSeasons) season = Math.min(maxSeasons, season);
 
-        loadPlayer(item.imdbID, "series", season, nextEp);
+        let currentEp = Math.max(1, Number(episodeInput?.value) || 1);
+        let currentSeasonCount = await fetchSeasonEpisodeCount(
+          item.imdbID,
+          season,
+        );
+        if (currentSeasonCount) {
+          currentEp = Math.min(currentSeasonCount, currentEp);
+        }
+
+        let targetSeason = season;
+        let targetEp = currentEp + delta;
+
+        if (delta > 0) {
+          if (currentSeasonCount && targetEp > currentSeasonCount) {
+            if (!maxSeasons || season < maxSeasons) {
+              targetSeason = season + 1;
+              targetEp = 1;
+            } else {
+              targetEp = currentSeasonCount;
+            }
+          }
+        } else if (delta < 0) {
+          if (targetEp < 1) {
+            if (season > 1) {
+              targetSeason = season - 1;
+              const prevSeasonCount = await fetchSeasonEpisodeCount(
+                item.imdbID,
+                targetSeason,
+              );
+              targetEp = prevSeasonCount || 1;
+            } else {
+              targetEp = 1;
+            }
+          }
+        }
+
+        const synced = await syncSeasonInputs(item, targetSeason, targetEp);
+        const finalSeason = synced?.season ?? targetSeason;
+        const finalEp = synced?.episode ?? targetEp;
+
+        loadPlayer(item.imdbID, "series", finalSeason, finalEp);
       }
 
       function setupFullscreenEdgeControls(playerSection, item) {
@@ -1195,6 +1322,46 @@
 
         if (!leftZone || !rightZone) return;
 
+        let hideControlsTimer = null;
+        let peekTimer = null;
+
+        function isAnyFullscreen() {
+          return Boolean(
+            document.fullscreenElement || document.webkitFullscreenElement,
+          );
+        }
+
+        function clearAutoHideTimers() {
+          clearTimeout(hideControlsTimer);
+          clearTimeout(peekTimer);
+          hideControlsTimer = null;
+          peekTimer = null;
+        }
+
+        function hideOverlayControls() {
+          playerSection.classList.remove("controls-visible");
+          leftZone.classList.remove("peek");
+          rightZone.classList.remove("peek");
+        }
+
+        function revealControlsTemporarily({ edge = null } = {}) {
+          if (!isAnyFullscreen()) return;
+
+          playerSection.classList.add("controls-visible");
+          if (edge === "left" && item.Type === "series") {
+            leftZone.classList.add("peek");
+          } else if (edge === "right" && item.Type === "series") {
+            rightZone.classList.add("peek");
+          }
+
+          clearTimeout(hideControlsTimer);
+          hideControlsTimer = setTimeout(() => {
+            if (!leftZone.matches(":hover") && !rightZone.matches(":hover")) {
+              hideOverlayControls();
+            }
+          }, CONTROLS_HIDE_DELAY_MS);
+        }
+
         if (item.Type !== "series") {
           leftZone.style.display = "none";
           rightZone.style.display = "none";
@@ -1203,6 +1370,7 @@
             fsPrevBtn.addEventListener("click", (e) => {
               e.stopPropagation();
               stepEpisode(-1, item);
+              revealControlsTemporarily({ edge: "left" });
             });
           }
 
@@ -1210,8 +1378,18 @@
             fsNextBtn.addEventListener("click", (e) => {
               e.stopPropagation();
               stepEpisode(1, item);
+              revealControlsTemporarily({ edge: "right" });
             });
           }
+
+          [leftZone, rightZone].forEach((zone) => {
+            zone.addEventListener("mouseleave", () => {
+              clearTimeout(peekTimer);
+              peekTimer = setTimeout(() => {
+                zone.classList.remove("peek");
+              }, 300);
+            });
+          });
         }
 
         if (btnFsContainer) {
@@ -1235,12 +1413,6 @@
           });
         }
 
-        function isAnyFullscreen() {
-          return Boolean(
-            document.fullscreenElement || document.webkitFullscreenElement,
-          );
-        }
-
         // Tap/click on player area outside buttons toggles controls visibility in fullscreen
         playerSection.addEventListener("click", (e) => {
           if (!isAnyFullscreen()) return;
@@ -1250,21 +1422,28 @@
           ) {
             return;
           }
-          playerSection.classList.toggle("controls-visible");
+          if (playerSection.classList.contains("controls-visible")) {
+            clearAutoHideTimers();
+            hideOverlayControls();
+          } else {
+            revealControlsTemporarily();
+          }
         });
 
         document.addEventListener("mousemove", (e) => {
-          if (!isAnyFullscreen() || item.Type !== "series") {
-            leftZone.classList.remove("peek");
-            rightZone.classList.remove("peek");
-            return;
-          }
+          if (!isAnyFullscreen()) return;
+
           const edgeThreshold = 28;
-          leftZone.classList.toggle("peek", e.clientX <= edgeThreshold);
-          rightZone.classList.toggle(
-            "peek",
-            window.innerWidth - e.clientX <= edgeThreshold,
-          );
+          let nearEdge = null;
+          if (item.Type === "series") {
+            if (e.clientX <= edgeThreshold) nearEdge = "left";
+            else if (window.innerWidth - e.clientX <= edgeThreshold)
+              nearEdge = "right";
+          }
+
+          leftZone.classList.toggle("peek", nearEdge === "left");
+          rightZone.classList.toggle("peek", nearEdge === "right");
+          revealControlsTemporarily({ edge: nearEdge });
         });
 
         function handleFullscreenChange() {
@@ -1275,10 +1454,11 @@
               ? "🗗 Exit Fullscreen"
               : "⛶ Player Fullscreen";
           }
-          if (!active) {
-            playerSection.classList.remove("controls-visible");
-            leftZone.classList.remove("peek");
-            rightZone.classList.remove("peek");
+          clearAutoHideTimers();
+          if (active) {
+            revealControlsTemporarily();
+          } else {
+            hideOverlayControls();
           }
         }
 
@@ -1363,6 +1543,7 @@
         const isTv = item.Type === "series";
         const initialSeason = options.season || 1;
         const initialEpisode = options.episode || 1;
+        const maxSeasons = getMaxSeasons(item);
 
         detailsBox.innerHTML = `
         <div class="details">
@@ -1378,8 +1559,9 @@
                 isTv
                   ? `
                 <div class="inputs-group">
-                  <label>Season: <input type="number" id="seasonNum" value="${initialSeason}" min="1" /></label>
+                  <label>Season: <input type="number" id="seasonNum" value="${initialSeason}" min="1" ${maxSeasons ? `max="${maxSeasons}"` : ""} /></label>
                   <label>Episode: <input type="number" id="episodeNum" value="${initialEpisode}" min="1" /></label>
+                  <span class="episode-limit-hint" id="episodeLimitHint"></span>
                 </div>
               `
                   : ""
@@ -1435,23 +1617,48 @@
 
         document
           .getElementById("btnOpenPlayer")
-          .addEventListener("click", () => {
+          .addEventListener("click", async () => {
             if (isTv) {
               const season = document.getElementById("seasonNum").value || 1;
               const episode = document.getElementById("episodeNum").value || 1;
-              loadPlayer(item.imdbID, "series", season, episode);
+              const synced = await syncSeasonInputs(item, season, episode);
+              loadPlayer(
+                item.imdbID,
+                "series",
+                synced?.season ?? season,
+                synced?.episode ?? episode,
+              );
             } else {
               loadPlayer(item.imdbID, "movie");
             }
           });
 
         if (isTv) {
+          const seasonInput = document.getElementById("seasonNum");
+          const episodeInput = document.getElementById("episodeNum");
+
+          seasonInput.addEventListener("change", () => {
+            syncSeasonInputs(item, seasonInput.value, episodeInput.value);
+          });
+
+          episodeInput.addEventListener("change", () => {
+            const maxEp = Number(episodeInput.max);
+            let val = Math.max(1, Number(episodeInput.value) || 1);
+            if (Number.isFinite(maxEp) && maxEp > 0) {
+              val = Math.min(maxEp, val);
+            }
+            episodeInput.value = String(val);
+          });
+
           document
             .getElementById("btnPrevEpisode")
             .addEventListener("click", () => stepEpisode(-1, item));
           document
             .getElementById("btnNextEpisode")
             .addEventListener("click", () => stepEpisode(1, item));
+
+          // Fetch episode count for the initial season right away
+          syncSeasonInputs(item, initialSeason, initialEpisode);
         }
 
         setupFullscreenEdgeControls(playerSection, item);
